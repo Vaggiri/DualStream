@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET 8
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+
+    - name: Publish DualStream
+      run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+
+    - name: Zip Executable
+      run: |
+        Compress-Archive -Path bin\Release\net8.0-windows\win-x64\publish\DualStream.exe -DestinationPath DualStream-win-x64.zip
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: DualStream-win-x64.zip
+        tag_name: "v1.0.${{ github.run_number }}"
+        name: "DualStream Release v1.0.${{ github.run_number }}"
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
