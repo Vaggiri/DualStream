@@ -164,6 +164,7 @@ namespace DualStream
     {
         private readonly BufferedWaveProvider _source;
         public int DelayMilliseconds { get; set; }
+        private bool _isBuffering = true;
 
         public DelayWaveProvider(BufferedWaveProvider source)
         {
@@ -174,19 +175,25 @@ namespace DualStream
 
         public int Read(byte[] buffer, int offset, int count)
         {
-            // If the buffer has not yet accumulated enough audio for our delay,
-            // output silence to build up the buffer.
-            if (_source.BufferedDuration.TotalMilliseconds < DelayMilliseconds)
+            int baseJitterMs = 100;
+            int targetBufferMs = DelayMilliseconds + baseJitterMs;
+
+            if (_isBuffering)
             {
-                Array.Clear(buffer, offset, count);
-                return count;
+                if (_source.BufferedDuration.TotalMilliseconds < targetBufferMs)
+                {
+                    Array.Clear(buffer, offset, count);
+                    return count;
+                }
+                else
+                {
+                    _isBuffering = false;
+                }
             }
 
-            // If the buffer has accumulated too much (e.g. because delay was decreased),
-            // drop samples to catch up. We allow 100ms margin above the requested delay.
-            if (_source.BufferedDuration.TotalMilliseconds > DelayMilliseconds + 100)
+            if (_source.BufferedDuration.TotalMilliseconds > targetBufferMs + 100)
             {
-                int bytesToDrop = (int)((_source.BufferedDuration.TotalMilliseconds - DelayMilliseconds) / 1000.0 * WaveFormat.AverageBytesPerSecond);
+                int bytesToDrop = (int)((_source.BufferedDuration.TotalMilliseconds - targetBufferMs) / 1000.0 * WaveFormat.AverageBytesPerSecond);
                 bytesToDrop -= bytesToDrop % WaveFormat.BlockAlign;
 
                 if (bytesToDrop > 0 && bytesToDrop <= _source.BufferedBytes)
@@ -197,12 +204,15 @@ namespace DualStream
             }
 
             int read = _source.Read(buffer, offset, count);
+            
             if (read < count)
             {
-                // Pad with silence to prevent WasapiOut from stopping the stream when no audio is playing
+                // We underran, meaning the buffer emptied. Trigger re-buffering to restore sync.
+                _isBuffering = true;
                 Array.Clear(buffer, offset + read, count - read);
                 read = count;
             }
+
             return read;
         }
     }
