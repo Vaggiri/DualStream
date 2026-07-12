@@ -196,7 +196,14 @@ namespace DualStream
                 }
             }
 
-            return _source.Read(buffer, offset, count);
+            int read = _source.Read(buffer, offset, count);
+            if (read < count)
+            {
+                // Pad with silence to prevent WasapiOut from stopping the stream when no audio is playing
+                Array.Clear(buffer, offset + read, count - read);
+                read = count;
+            }
+            return read;
         }
     }
 }
